@@ -9,6 +9,7 @@ run without a network call.
 from __future__ import annotations
 
 import json
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -159,6 +160,10 @@ class OpenAICompatProvider:
         api_key: str | None = None,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         transport: Transport = urllib_transport,
+        max_retries: int = 0,
+        retry_backoff_seconds: float = 1.0,
+        max_retry_wait_seconds: float = 60.0,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         """Create a provider bound to one base URL and one requested model."""
         self.base_url = base_url.rstrip("/")
@@ -166,6 +171,10 @@ class OpenAICompatProvider:
         self.timeout_seconds = timeout_seconds
         self._api_key = api_key
         self._transport = transport
+        self.max_retries = max_retries
+        self.retry_backoff_seconds = retry_backoff_seconds
+        self.max_retry_wait_seconds = max_retry_wait_seconds
+        self._sleep = sleep
 
     def __repr__(self) -> str:
         """Return a representation that never exposes the API key."""
@@ -208,21 +217,55 @@ class OpenAICompatProvider:
         headers = {"Content-Type": "application/json", "Accept": "application/json"}
         if self._api_key is not None:
             headers["Authorization"] = f"Bearer {self._api_key}"
-        try:
-            response = self._transport(
-                self.chat_completions_url,
-                headers,
-                body,
-                self.timeout_seconds,
-            )
-        except TimeoutError as error:
-            raise ProviderTimeout(
-                f"provider request timed out after {self.timeout_seconds} seconds"
-            ) from error
-        if response.status_code >= 400:
-            raise ProviderHTTPStatus(response.status_code, self._redact(self._detail(response)))
-        payload = self._parse(response.body)
-        return self._to_result(payload, request)
+        attempts = self.max_retries + 1
+        for attempt in range(attempts):
+            try:
+                response = self._transport(
+                    self.chat_completions_url,
+                    headers,
+                    body,
+                    self.timeout_seconds,
+                )
+            except TimeoutError as error:
+                if attempt + 1 < attempts:
+                    self._sleep(self.retry_backoff_seconds * (attempt + 1))
+                    continue
+                raise ProviderTimeout(
+                    f"provider request timed out after {self.timeout_seconds} seconds"
+                ) from error
+            if response.status_code < 400:
+                payload = self._parse(response.body)
+                return self._to_result(payload, request)
+            if response.status_code not in (429, 500, 502, 503, 504) or attempt + 1 >= attempts:
+                raise ProviderHTTPStatus(response.status_code, self._redact(self._detail(response)))
+            self._sleep(self._retry_wait(response, attempt))
+        raise ProviderError("provider retries exhausted")
+
+    def _retry_wait(self, response: TransportResponse, attempt: int) -> float:
+        header_wait = response.headers.get("Retry-After", "")
+        wait = 0.0
+        if header_wait:
+            try:
+                wait = float(header_wait)
+            except ValueError:
+                wait = 0.0
+        if wait <= 0.0:
+            try:
+                payload = json.loads(response.body.decode("utf-8"))
+                details = payload.get("error", {}).get("details", [])
+                if isinstance(details, list) and details:
+                    wait = float(details[0].get("retry_after_ms", 0)) / 1000.0
+            except (
+                UnicodeDecodeError,
+                json.JSONDecodeError,
+                AttributeError,
+                TypeError,
+                ValueError,
+            ):
+                wait = 0.0
+        if wait <= 0.0:
+            wait = self.retry_backoff_seconds * (2**attempt)
+        return min(wait, self.max_retry_wait_seconds)
 
     def _parse(self, body: bytes) -> dict[str, Any]:
         try:

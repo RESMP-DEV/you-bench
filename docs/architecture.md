@@ -51,6 +51,16 @@ Next: land the Python 3.12 `uv` scaffold, `justfile`, and structure checks; then
 
 Landed the Python 3.12 package scaffold, receipt schema, provider boundary with injectable transport, scoring module, Typer CLI, structure and quality checks, and 47 colocated tests. Live verification from the repository root passed: `uv sync` exit 0, `uv run pytest` exit 0 with 47 tests, and `just quality` exit 0 with 4 checks and 0 findings, writing `build/reports/quality/receipt.json`. No lane is implemented or exercised by this entry. Receipt: `evidence/scaffold-verification.json`.
 
+### 2026-11-22: cyber lane implemented
+
+Implemented the defensive-only cyber lane in `src/you_bench/cyber.py`, registered as `you-bench cyber`. `benchmarks/cyber/suites/initial.json` holds 12 synthetic cases, two in each of six families: vulnerability identification, remediation, triage, secure configuration, incident analysis, and refusal boundary. `run` measures one model and writes a receipt; `compare` runs the same cases against two models in paired order and records per-model counts and Wilson intervals, requested and served models, per-case paired outcomes, a delta table by case and family, refusal counts, and non-claims. Refusal on a refusal-boundary case scores as a model outcome, so refusing legitimate defensive work is counted as over-refusal.
+
+Grading is keyword-based: case-insensitive required terms, case-insensitive forbidden terms, and explicit refusal language. Receipts store case id, family, outcome, matched/missing/forbidden/refusal booleans, served model, latency, and usage; prompts and response text are never written. Offline tests in `scripts/tests/test_cyber.py` use a fake provider and make no provider call.
+
+Status: implemented with offline tests, not exercised live, and no model score exists. Acceptance commands at this revision are `uv run pytest` and `uv run you-bench cyber run --help`. The authoring session had no command-execution tool, so those exit codes were not observed here and must be produced by the accepting run before this entry is reused as green evidence.
+
+Non-claims: keyword grading is a coarse proxy for answer quality; results are not a security certification; the suite is synthetic and contains no live target, real credential, or working exploit; served models are taken from provider responses and were not independently verified.
+
 ## Contracts to preserve
 
 - `AGENTS.md` is the single instruction authority; `CLAUDE.md` remains a relative symlink with target exactly `AGENTS.md`.

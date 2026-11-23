@@ -8,6 +8,7 @@ into the top-level application object directly.
 import typer
 
 from you_bench import __version__
+from you_bench.cyber import app as cyber_app
 
 LANGUAGES: list[str] = []
 
@@ -42,6 +43,9 @@ def root() -> None:
 def version() -> None:
     """Print the installed you-bench version."""
     typer.echo(__version__)
+
+
+register_lane(app, "cyber", cyber_app)
 
 
 def main() -> None:
