@@ -8,7 +8,10 @@ into the top-level application object directly.
 import typer
 
 from you_bench import __version__
+from you_bench.computer_use import app as computer_use_app
 from you_bench.cyber import app as cyber_app
+from you_bench.toolbelt import app as toolbelt_app
+from you_bench.workload import app as workload_app
 
 LANGUAGES: list[str] = []
 
@@ -46,6 +49,9 @@ def version() -> None:
 
 
 register_lane(app, "cyber", cyber_app)
+register_lane(app, "computer-use", computer_use_app)
+register_lane(app, "toolbelt", toolbelt_app)
+register_lane(app, "workload", workload_app)
 
 
 def main() -> None:

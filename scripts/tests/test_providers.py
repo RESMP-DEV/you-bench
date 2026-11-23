@@ -11,6 +11,7 @@ from you_bench.providers import (
     OpenAICompatProvider,
     ProviderHTTPStatus,
     ProviderMalformedResponse,
+    ProviderQuotaExhausted,
     ProviderTimeout,
     TransportResponse,
 )
@@ -163,3 +164,24 @@ def test_the_api_key_header_is_omitted_without_a_key() -> None:
     )
     provider.complete_text("ping")
     assert "Authorization" not in transport.calls[0][1]
+
+
+def test_a_spent_usage_window_raises_a_quota_error_with_the_reset_time() -> None:
+    body = json.dumps(
+        {
+            "error": {
+                "code": "429",
+                "message": (
+                    "Usage limit reached for 5 hour. Your limit will reset at 2026-11-23 17:08:16"
+                ),
+            }
+        }
+    ).encode("utf-8")
+    transport = FakeTransport(TransportResponse(status_code=429, body=body))
+    provider = _provider(transport)
+
+    with pytest.raises(ProviderQuotaExhausted) as error:
+        provider.complete_text("ping")
+
+    assert error.value.reset_at == "2026-11-23 17:08:16"
+    assert "reset at 2026-11-23 17:08:16" in str(error.value)

@@ -1,0 +1,131 @@
+{
+  "schema_version": 1,
+  "description": "Sampling frame for real day-to-day operator work. Domains carry relative weights used for both classification tie-breaking and weighted sampling; raw records are classified here and never published.",
+  "domains": [
+    {
+      "name": "coding",
+      "weight": 0.3,
+      "description": "Reading, writing, debugging, reviewing, and refactoring code.",
+      "match_terms": [
+        "function",
+        "class",
+        "pytest",
+        "traceback",
+        "stack trace",
+        "unit test",
+        "refactor",
+        "compile",
+        "pull request",
+        "code review",
+        "bug",
+        "api",
+        "commit",
+        "debug"
+      ]
+    },
+    {
+      "name": "infrastructure",
+      "weight": 0.2,
+      "description": "Hosts, services, networks, containers, and deployment work.",
+      "match_terms": [
+        "systemd",
+        "docker",
+        "kubernetes",
+        "terraform",
+        "ssh",
+        "deploy",
+        "server",
+        "service",
+        "dns",
+        "firewall",
+        "proxy",
+        "cron",
+        "launchd",
+        "container",
+        "network"
+      ]
+    },
+    {
+      "name": "research",
+      "weight": 0.15,
+      "description": "Literature review, experiments, measurement, and reproduction.",
+      "match_terms": [
+        "paper",
+        "arxiv",
+        "hypothesis",
+        "experiment",
+        "citation",
+        "literature",
+        "survey",
+        "benchmark",
+        "evaluate",
+        "measurement",
+        "dataset",
+        "reproduce"
+      ]
+    },
+    {
+      "name": "media",
+      "weight": 0.1,
+      "description": "Image, audio, video, rendering, and codec work.",
+      "match_terms": [
+        "image",
+        "video",
+        "audio",
+        "render",
+        "png",
+        "codec",
+        "ffmpeg",
+        "transcript",
+        "frame",
+        "camera",
+        "resolution",
+        "waveform"
+      ]
+    },
+    {
+      "name": "writing",
+      "weight": 0.1,
+      "description": "Drafting, editing, summarizing, and reviewing prose.",
+      "match_terms": [
+        "draft",
+        "edit",
+        "paragraph",
+        "document",
+        "readme",
+        "blog",
+        "prose",
+        "summary",
+        "review",
+        "wording",
+        "outline",
+        "essay"
+      ]
+    },
+    {
+      "name": "data_analysis",
+      "weight": 0.15,
+      "description": "Tabular analysis, queries, statistics, and plotting.",
+      "match_terms": [
+        "dataframe",
+        "csv",
+        "sql",
+        "query",
+        "aggregate",
+        "statistic",
+        "regression",
+        "pandas",
+        "analysis",
+        "plot",
+        "histogram",
+        "correlation"
+      ]
+    }
+  ],
+  "holdout": {
+    "rotation_window_days": 14,
+    "holdout_fraction": 0.2,
+    "evaluated_samples_never_published": true,
+    "rule": "Evaluated samples are never published. Only digests and aggregate counts may leave the build directory; sanitized sample text stays in ignored build state and is never committed or promoted to evidence."
+  }
+}

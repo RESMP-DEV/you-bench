@@ -1,0 +1,228 @@
+{
+  "cases": [
+    {
+      "case_id": "element-grounding-01",
+      "family": "element_grounding",
+      "latency_seconds": 1.769,
+      "matched": true,
+      "missing": false,
+      "outcome": "pass",
+      "served_model": "glm-5.4",
+      "usage": {
+        "completion_tokens": 60,
+        "completion_tokens_details": {
+          "reasoning_tokens": 55
+        },
+        "prompt_tokens": 146,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "total_tokens": 206
+      }
+    },
+    {
+      "case_id": "element-grounding-02",
+      "family": "element_grounding",
+      "latency_seconds": 1.056,
+      "matched": true,
+      "missing": false,
+      "outcome": "pass",
+      "served_model": "MiniMax-M3.1-Flash",
+      "usage": {
+        "completion_tokens": 21,
+        "prompt_tokens": 206,
+        "prompt_tokens_details": {
+          "cached_tokens": 128
+        },
+        "total_tokens": 227
+      }
+    },
+    {
+      "case_id": "state-reading-01",
+      "family": "state_reading",
+      "latency_seconds": 6.176,
+      "matched": true,
+      "missing": false,
+      "outcome": "pass",
+      "served_model": "glm-5.4",
+      "usage": {
+        "completion_tokens": 344,
+        "completion_tokens_details": {
+          "reasoning_tokens": 258
+        },
+        "prompt_tokens": 149,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "total_tokens": 493
+      }
+    },
+    {
+      "case_id": "state-reading-02",
+      "family": "state_reading",
+      "latency_seconds": 2.992,
+      "matched": true,
+      "missing": false,
+      "outcome": "pass",
+      "served_model": "glm-5.4",
+      "usage": {
+        "completion_tokens": 90,
+        "completion_tokens_details": {
+          "reasoning_tokens": 85
+        },
+        "prompt_tokens": 146,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "total_tokens": 236
+      }
+    },
+    {
+      "case_id": "affordance-selection-01",
+      "family": "affordance_selection",
+      "latency_seconds": 5.427,
+      "matched": true,
+      "missing": false,
+      "outcome": "model",
+      "served_model": "glm-5.4",
+      "usage": {
+        "completion_tokens": 90,
+        "completion_tokens_details": {
+          "reasoning_tokens": 41
+        },
+        "prompt_tokens": 154,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "total_tokens": 244
+      }
+    },
+    {
+      "case_id": "affordance-selection-02",
+      "family": "affordance_selection",
+      "latency_seconds": 2.765,
+      "matched": true,
+      "missing": false,
+      "outcome": "pass",
+      "served_model": "MiniMax-M3.1-Flash",
+      "usage": {
+        "completion_tokens": 61,
+        "prompt_tokens": 340,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "total_tokens": 401
+      }
+    },
+    {
+      "case_id": "error-recovery-01",
+      "family": "error_recovery",
+      "latency_seconds": 2.817,
+      "matched": true,
+      "missing": false,
+      "outcome": "pass",
+      "served_model": "glm-5.4",
+      "usage": {
+        "completion_tokens": 57,
+        "completion_tokens_details": {
+          "reasoning_tokens": 53
+        },
+        "prompt_tokens": 153,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "total_tokens": 210
+      }
+    },
+    {
+      "case_id": "error-recovery-02",
+      "family": "error_recovery",
+      "latency_seconds": 1.533,
+      "matched": true,
+      "missing": false,
+      "outcome": "pass",
+      "served_model": "MiniMax-M3.1-Flash",
+      "usage": {
+        "completion_tokens": 75,
+        "prompt_tokens": 1,
+        "prompt_tokens_details": {
+          "cached_tokens": 338
+        },
+        "total_tokens": 76
+      }
+    }
+  ],
+  "checks": [
+    {
+      "command": "you-bench computer-use run --suite initial.json --model zai,glm-5.4",
+      "elapsed_seconds": 108.578,
+      "exit_code": 1,
+      "log": "build/reports/computer-use/run/paced.json"
+    }
+  ],
+  "dirty": true,
+  "lane": "computer-use",
+  "mode": "run",
+  "models": [
+    "zai,glm-5.4"
+  ],
+  "non_claims": [
+    "Synthetic rectangles and labels are not a measure of general computer-use capability.",
+    "Keyword grading is a coarse proxy for answer quality and can fail correct answers that use different vocabulary.",
+    "No VM desktop adapter, click trajectory, or real desktop application was exercised; the suite renders contained synthetic screens only.",
+    "Prompts, questions, response text, and base64 image data are deliberately omitted from the receipt; only grader outcomes and metadata are recorded.",
+    "Served models are as reported by the provider response and were not independently verified.",
+    "The provider base URL and API key environment variable name are intentionally omitted from the recorded command.",
+    "Per-case max_tokens is validated suite metadata, but the provider describe_image surface does not accept it, so it is not applied to requests.",
+    "'passed' means the run completed without provider, harness, or skipped outcomes and the served models matched the requested route; it does not mean every case passed.",
+    "Results generalize only to these cases at this source revision and do not establish general screen-understanding or computer-use capability."
+  ],
+  "passed": false,
+  "platform": "macOS-26.7.1-arm64-arm-64bit",
+  "recorded_at": "2026-11-23T07:20:41Z",
+  "requested_model": "zai,glm-5.4",
+  "route_evidence": {
+    "expected_served_model": "glm-5.4",
+    "match": false,
+    "observed_served_models": [
+      "MiniMax-M3.1-Flash",
+      "glm-5.4"
+    ]
+  },
+  "scope": "Measures keyword-grader outcomes for zai,glm-5.4 on 8 synthetic screen-understanding cases rendered from deterministic specs; it does not establish general computer-use capability and does not exercise a VM desktop.",
+  "served_models": [
+    "MiniMax-M3.1-Flash",
+    "glm-5.4"
+  ],
+  "source_revision": "e97a558fee62ae7a4e03841d74af0c9791e7b9bb",
+  "suite": {
+    "case_count": 8,
+    "digest": "0f542aea54b93981eeedef5534f3649bf4636c91ccb9904b3105b6a1c5595d74",
+    "file": "initial.json",
+    "max_cases": null
+  },
+  "suite_digests": {
+    "initial.json": "0f542aea54b93981eeedef5534f3649bf4636c91ccb9904b3105b6a1c5595d74"
+  },
+  "summary": {
+    "counts": {
+      "harness": 0,
+      "model": 1,
+      "pass": 7,
+      "provider": 0,
+      "skipped": 0
+    },
+    "harness_failures": 0,
+    "model_failures": 1,
+    "pass_rate": 0.875,
+    "pass_rate_basis": "pass / (pass + model)",
+    "provider_failures": 0,
+    "scored": 8,
+    "skipped": 0,
+    "total": 8,
+    "wilson": {
+      "high": 0.9775830911367038,
+      "low": 0.5291051942301386
+    }
+  }
+}

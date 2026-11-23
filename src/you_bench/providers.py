@@ -24,6 +24,19 @@ DEFAULT_TIMEOUT_SECONDS = 120.0
 MAX_ERROR_DETAIL_CHARS = 200
 
 
+def expected_served_model(route: str) -> str:
+    """Return the model name a route is expected to serve.
+
+    A route may carry a provider prefix such as "zai,glm-5.4". The upstream
+    response reports the bare model name, so the prefix is stripped. The
+    comparison is what keeps a silently substituted model from being scored
+    as the requested one.
+    """
+    if "," in route:
+        return route.split(",", 1)[1].strip()
+    return route.strip()
+
+
 class ProviderError(RuntimeError):
     """Base class for every provider failure."""
 
@@ -43,6 +56,21 @@ class ProviderHTTPStatus(ProviderError):
 
 class ProviderMalformedResponse(ProviderError):
     """The provider response could not be interpreted as a chat completion."""
+
+
+class ProviderQuotaExhausted(ProviderError):
+    """The provider reported that a usage window is spent.
+
+    A coding plan window carries a reset time, so the lane can stop instead of
+    spending minutes on requests that cannot succeed.
+    """
+
+    def __init__(self, detail: str = "", reset_at: str = "") -> None:
+        """Record the provider message and the advertised window reset time."""
+        message = f"provider quota exhausted: {detail}" if detail else "provider quota exhausted"
+        super().__init__(message)
+        self.reset_at = reset_at
+        self.detail = detail
 
 
 @dataclass(frozen=True)
@@ -237,6 +265,10 @@ class OpenAICompatProvider:
                 payload = self._parse(response.body)
                 return self._to_result(payload, request)
             if response.status_code not in (429, 500, 502, 503, 504) or attempt + 1 >= attempts:
+                if response.status_code == 429:
+                    quota = self._quota_exhausted(response)
+                    if quota is not None:
+                        raise quota
                 raise ProviderHTTPStatus(response.status_code, self._redact(self._detail(response)))
             self._sleep(self._retry_wait(response, attempt))
         raise ProviderError("provider retries exhausted")
@@ -266,6 +298,24 @@ class OpenAICompatProvider:
         if wait <= 0.0:
             wait = self.retry_backoff_seconds * (2**attempt)
         return min(wait, self.max_retry_wait_seconds)
+
+    def _quota_exhausted(self, response: TransportResponse) -> ProviderQuotaExhausted | None:
+        """Return a quota error when the body reports a spent usage window."""
+        try:
+            payload = json.loads(response.body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return None
+        message = str(payload.get("error", {}).get("message", ""))
+        if "usage limit" not in message.lower() and "quota" not in message.lower():
+            return None
+        if "reset" not in message.lower() and "insufficient balance" not in message.lower():
+            return None
+        reset_at = ""
+        lowered = message.lower()
+        marker = lowered.find("reset at ")
+        if marker >= 0:
+            reset_at = message[marker + len("reset at ") :].strip().rstrip(".")
+        return ProviderQuotaExhausted(message, reset_at)
 
     def _parse(self, body: bytes) -> dict[str, Any]:
         try:

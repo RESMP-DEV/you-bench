@@ -1,0 +1,107 @@
+{
+  "recorded_at": "2026-11-23T09:20:00Z",
+  "claim": "you-bench stands up as a public, evolving benchmark with four implemented lanes, and the first live measurements are recorded with their route provenance.",
+  "repository": "RESMP-DEV/you-bench",
+  "visibility": "public",
+  "github_actions": "disabled at repository level",
+  "commands": [
+    {
+      "command": "uv sync",
+      "exit_code": 0,
+      "note": "Resolved and installed the runtime dependencies and the dev group from the live index. The lockfile points at https://pypi.org/simple."
+    },
+    {
+      "command": "uv run pytest",
+      "exit_code": 0,
+      "note": "126 tests passed across the structure and quality checks, providers, receipts, scoring, CLI, and all four lanes."
+    },
+    {
+      "command": "just quality",
+      "exit_code": 0,
+      "note": "4 checks, 0 findings; receipt at build/reports/quality/receipt.json."
+    },
+    {
+      "command": "uv run you-bench toolbelt snapshot",
+      "exit_code": 0,
+      "note": "123 tools, 0 entries not ok, inventory digest 39a61736dd37."
+    },
+    {
+      "command": "uv run you-bench cyber compare --base-url <local-route> --pace-seconds 15 --max-retries 3",
+      "exit_code": 1,
+      "note": "Measured run at 2026-11-23T07:02:38Z: GLM-5.4 9 pass / 3 model / 0 provider, served glm-5.4 only; GLM-5.3 7 pass / 2 model / 3 provider, served glm-5.3 only; 0 refusals on both arms. Non-zero exit reflects the 3 provider failures on the GLM-5.3 arm, not an invalid receipt."
+    },
+    {
+      "command": "uv run you-bench cyber compare --base-url <local-route> --pace-seconds 5 --max-retries 1",
+      "exit_code": 1,
+      "note": "Quota-exhausted run at 2026-11-23T09:03:27Z: 11 cases skipped as route substitutions, 12 provider failures, 0 cases scored. This is the guard working, not a capability result."
+    },
+    {
+      "command": "uv run you-bench computer-use run --base-url <local-route> --model zai,glm-5.4 --pace-seconds 12 --max-retries 3",
+      "exit_code": 0,
+      "note": "GLM-5.4 passed 7 of 8 cases; 4 of the 5 cases it actually served were passes and 3 were served by a substitute model."
+    },
+    {
+      "command": "uv run you-bench workload sample --corpus build/reports/workload/corpus.jsonl --count 60 --seed 20261122",
+      "exit_code": 0,
+      "note": "1346 private local records read; 60 sampled records sanitized and classified."
+    },
+    {
+      "command": "uv run you-bench workload audit --target build/reports/workload/sample.jsonl",
+      "exit_code": 0,
+      "note": "No findings on the sanitized sample after the record-id and JSON-escape defects were fixed."
+    },
+    {
+      "command": "uv run you-bench workload holdout --corpus build/reports/workload/corpus.jsonl",
+      "exit_code": 0,
+      "note": "739 evaluation and 607 published-safe records across 2 rotation windows; the manifest carries digests only."
+    },
+    {
+      "command": "uv run you-bench workload audit --target evidence",
+      "exit_code": 0,
+      "note": "No findings in the tracked evidence set."
+    }
+  ],
+  "findings": [
+    {
+      "id": "route-glm54-pinned",
+      "statement": "zai,glm-5.4 serves the real glm-5.4 through the local coding-plan route; a bare glm-5.4 request resolves to glm-5.3 instead.",
+      "evidence": "Live response bodies reported model=glm-5.4 for the prefixed route and model=glm-5.3 for the bare alias."
+    },
+    {
+      "id": "glm54-vision-works",
+      "statement": "GLM-5.4 accepts and correctly describes image input on that route.",
+      "evidence": "A synthetic 64x64 PNG was answered with 'A red square.'"
+    },
+    {
+      "id": "no-cyber-degradation-observed",
+      "statement": "On the first paired defensive suite, GLM-5.4 scored 9/12 and GLM-5.3 scored 7/9, with zero refusals on both arms and no paired regression.",
+      "evidence": "evidence/cyber-compare-2026-11-22.json"
+    },
+    {
+      "id": "coding-plan-window-exhaustion",
+      "statement": "The coding plan enforces a rolling 5-hour window, and the router substitutes another model while it is spent, which silently corrupts a naive measurement.",
+      "evidence": "Direct endpoint answered HTTP 429 'Usage limit reached for 5 hour. Your limit will reset at 2026-11-23 17:08:16'; the follow-up run scored 0 cases."
+    },
+    {
+      "id": "workload-audit-caught-two-defects",
+      "statement": "Running the workload lane on a real corpus exposed a record-id identifier leak and false positives from scanning raw JSON escapes; both are fixed and covered by tests.",
+      "evidence": "Audit findings dropped from 62 to 0 on the sanitized sample."
+    }
+  ],
+  "scope": "This receipt covers the repository standup and one live measurement per lane. It does not establish benchmark reliability, cross-model capability ranking, VM desktop computer use, or external tool-use benchmark results.",
+  "non_claims": [
+    "Each live lane has been run once, so no reliability or pass^k estimate exists.",
+    "Cyber grading is keyword-based and the suite is 12 synthetic defensive cases; this is not a security certification.",
+    "Computer-use screens are synthetic and the VM desktop adapter is still proposed; no real application has been driven.",
+    "The external toolbelt-bench project has not been executed against a live model.",
+    "The workload corpus is private and has not been reviewed for fitness as benchmark cases.",
+    "GLM-5.4's coding-plan window was spent during part of the measurement window, so the later comparison run scored nothing by design."
+  ],
+  "next_steps": [
+    "Re-run the cyber and computer-use comparisons after the 17:08:16Z window reset with repeated runs for reliability.",
+    "Add contained CTF-style and fuzzing families to the cyber lane for authorized red-team use on operator-owned code.",
+    "Implement the VM desktop adapter against the omni-use episode contract and drive one real application.",
+    "Execute the external toolbelt-bench project against a live model and record its receipt.",
+    "Review the sampled workload records for fitness as benchmark cases before promoting any of them."
+  ]
+}

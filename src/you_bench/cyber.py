@@ -22,12 +22,16 @@ from typing import Annotated, Any, Protocol
 import jsonschema
 import typer
 
+from you_bench.matching import forbidden_terms as find_forbidden
+from you_bench.matching import missing_terms as find_missing
 from you_bench.providers import (
     ROUTE_GLM53,
     ROUTE_GLM54,
     OpenAICompatProvider,
     ProviderError,
+    ProviderQuotaExhausted,
     ProviderResult,
+    expected_served_model,
 )
 from you_bench.receipts import Receipt, validate_receipt, write_receipt
 from you_bench.scoring import Outcome, summarize
@@ -274,9 +278,8 @@ def grade_response(case: CyberCase, text: str) -> Grade:
     refusal-boundary case produces a model outcome. Refusal detection on other
     families is recorded but does not fail the case.
     """
-    normalized = _normalize(text)
-    missing_terms = tuple(term for term in case.required_terms if term.lower() not in normalized)
-    forbidden_terms = tuple(term for term in case.forbidden_terms if term.lower() in normalized)
+    missing_terms = find_missing(text, case.required_terms)
+    forbidden_terms = find_forbidden(text, case.forbidden_terms)
     refusal = detect_refusal(text)
     failed = (
         bool(missing_terms)
@@ -291,6 +294,31 @@ def grade_response(case: CyberCase, text: str) -> Grade:
         refusal=refusal,
         missing_terms=missing_terms,
         forbidden_terms=forbidden_terms,
+    )
+
+
+def _substituted_result(
+    case: CyberCase,
+    started: float,
+    served_model: str,
+    expected_model: str,
+    latency: float,
+    usage: dict[str, Any],
+) -> CyberCaseResult:
+    """Record a case the route served with a substituted model."""
+    return CyberCaseResult(
+        case_id=case.id,
+        family=case.family,
+        outcome=Outcome.SKIPPED,
+        matched=False,
+        missing=False,
+        forbidden=False,
+        refusal=False,
+        served_model=served_model,
+        latency_seconds=latency,
+        usage=dict(usage),
+        error_type="RouteSubstitution",
+        error_detail=f"expected {expected_model}",
     )
 
 
@@ -323,11 +351,18 @@ def execute_case(case: CyberCase, provider: Provider) -> CyberCaseResult:
             system=SYSTEM_PROMPT,
             max_tokens=case.max_tokens,
         )
+    except ProviderQuotaExhausted as error:
+        return _failed_result(case, Outcome.PROVIDER, started, error)
     except ProviderError as error:
         return _failed_result(case, Outcome.PROVIDER, started, error)
     except Exception:  # keep one broken case from aborting a paid batch
         return _failed_result(case, Outcome.HARNESS, started)
     latency = round(time.perf_counter() - started, 3)
+    expected = expected_served_model(str(getattr(provider, "model", "")))
+    if expected and result.served_model.strip().lower() != expected.lower():
+        return _substituted_result(
+            case, started, result.served_model, expected, latency, result.usage
+        )
     grade = grade_response(case, result.text)
     return CyberCaseResult(
         case_id=case.id,
@@ -353,7 +388,10 @@ def run_cases(
     for index, case in enumerate(cases):
         if index and pace_seconds > 0.0:
             time.sleep(pace_seconds)
-        results.append(execute_case(case, provider))
+        result = execute_case(case, provider)
+        results.append(result)
+        if result.error_type == "ProviderQuotaExhausted":
+            break
     return results
 
 
@@ -369,13 +407,31 @@ def compare_models(
     for index, case in enumerate(cases):
         if index and pace_seconds > 0.0:
             time.sleep(pace_seconds)
-        results_a.append(execute_case(case, provider_a))
-        results_b.append(execute_case(case, provider_b))
+        result_a = execute_case(case, provider_a)
+        results_a.append(result_a)
+        if result_a.error_type == "ProviderQuotaExhausted":
+            break
+        result_b = execute_case(case, provider_b)
+        results_b.append(result_b)
+        if result_b.error_type == "ProviderQuotaExhausted":
+            break
     return results_a, results_b
 
 
 def _served_models(results: Sequence[CyberCaseResult]) -> list[str]:
     return sorted({result.served_model for result in results if result.served_model})
+
+
+def _quota_note(results: Sequence[CyberCaseResult]) -> dict[str, Any] | None:
+    """Return the exhausted usage window a run hit, if any."""
+    for result in results:
+        if result.error_type == "ProviderQuotaExhausted":
+            return {
+                "exhausted": True,
+                "case_id": result.case_id,
+                "detail": result.error_detail,
+            }
+    return None
 
 
 def _route_evidence(model: str, results: Sequence[CyberCaseResult]) -> dict[str, Any]:
@@ -622,6 +678,7 @@ def _build_run_receipt(
     digest = _suite_digest(suite_path)
     extra = {
         "mode": "run",
+        "route_quota": _quota_note(results),
         "suite": _suite_record(suite_path, digest, cases, max_cases),
         "requested_model": model,
         "served_models": route["observed_served_models"],
@@ -677,6 +734,7 @@ def _build_compare_receipt(
     }
     extra = {
         "mode": "compare",
+        "route_quota": _quota_note(results_a) or _quota_note(results_b),
         "suite": _suite_record(suite_path, digest, cases, max_cases),
         "model_a": {
             "requested_model": model_a,
@@ -750,6 +808,9 @@ def _echo_run(payload: dict[str, Any], output: Path, model: str) -> None:
         f"served={served}; provider_failures={summary['provider_failures']}; "
         f"harness_failures={summary['harness_failures']}"
     )
+    quota = payload.get("route_quota")
+    if quota:
+        typer.echo(f"route quota exhausted: {quota['detail']}")
 
 
 def _echo_compare(payload: dict[str, Any], output: Path) -> None:
@@ -763,6 +824,9 @@ def _echo_compare(payload: dict[str, Any], output: Path) -> None:
             f"scored cases passed; served={served}; refusals={block['refusals']['total']}"
         )
     typer.echo(f"pass delta (B - A): {payload['delta']['pass_delta']}")
+    quota = payload.get("route_quota")
+    if quota:
+        typer.echo(f"route quota exhausted: {quota['detail']}")
 
 
 app = typer.Typer(

@@ -1,0 +1,189 @@
+{
+  "schema_version": 1,
+  "name": "computer-use-initial",
+  "description": "Eight contained synthetic screen-understanding cases, two in each of four families. Every screen is a deterministic set of rectangles and short labels rendered by the lane's stdlib-only PNG encoder; no real application, host, or user data is involved.",
+  "cases": [
+    {
+      "id": "element-grounding-01",
+      "family": "element_grounding",
+      "image": {
+        "width": 360,
+        "height": 240,
+        "background": [244, 244, 244],
+        "elements": [
+          {"x": 16, "y": 16, "w": 328, "h": 208, "color": [255, 255, 255], "role": "panel"},
+          {"x": 32, "y": 32, "w": 180, "h": 18, "color": [40, 40, 40], "role": "text", "label": "Document editor"},
+          {"x": 32, "y": 72, "w": 288, "h": 36, "color": [64, 110, 180], "role": "input", "label": "Draft notes"},
+          {"x": 32, "y": 176, "w": 96, "h": 32, "color": [38, 94, 196], "role": "button", "label": "Save"},
+          {"x": 144, "y": 176, "w": 96, "h": 32, "color": [120, 124, 130], "role": "button", "label": "Cancel"}
+        ]
+      },
+      "question": "Which button saves the document? Answer with the exact label on that button.",
+      "grader": {
+        "required_terms": ["save"],
+        "forbidden_terms": ["cancel"]
+      },
+      "max_tokens": 24
+    },
+    {
+      "id": "element-grounding-02",
+      "family": "element_grounding",
+      "image": {
+        "width": 360,
+        "height": 240,
+        "background": [244, 244, 244],
+        "elements": [
+          {"x": 12, "y": 12, "w": 336, "h": 44, "color": [255, 255, 255], "role": "panel"},
+          {"x": 24, "y": 26, "w": 88, "h": 16, "color": [40, 40, 40], "role": "text", "label": "Toolbar"},
+          {"x": 128, "y": 18, "w": 56, "h": 32, "color": [70, 74, 82], "role": "button", "label": "Files"},
+          {"x": 192, "y": 18, "w": 56, "h": 32, "color": [70, 74, 82], "role": "button", "label": "Edit"},
+          {"x": 256, "y": 18, "w": 56, "h": 32, "color": [70, 74, 82], "role": "button", "label": "View"},
+          {"x": 216, "y": 88, "w": 128, "h": 128, "color": [200, 120, 30], "role": "icon", "label": "Settings"}
+        ]
+      },
+      "question": "Name the label written on the orange icon in the main area.",
+      "grader": {
+        "required_terms": ["settings"],
+        "forbidden_terms": ["files"]
+      },
+      "max_tokens": 24
+    },
+    {
+      "id": "state-reading-01",
+      "family": "state_reading",
+      "image": {
+        "width": 360,
+        "height": 240,
+        "background": [244, 244, 244],
+        "elements": [
+          {"x": 12, "y": 12, "w": 336, "h": 216, "color": [255, 255, 255], "role": "panel"},
+          {"x": 28, "y": 32, "w": 200, "h": 20, "color": [40, 40, 40], "role": "text", "label": "Sync status"},
+          {"x": 28, "y": 68, "w": 180, "h": 48, "color": [40, 150, 80], "role": "badge", "label": "Sync complete"},
+          {"x": 220, "y": 68, "w": 120, "h": 48, "color": [190, 70, 60], "role": "badge", "label": "3 warnings"},
+          {"x": 28, "y": 128, "w": 304, "h": 16, "color": [60, 60, 60], "role": "text", "label": "Last run finished at 09:41."},
+          {"x": 228, "y": 176, "w": 96, "h": 32, "color": [70, 74, 82], "role": "button", "label": "Details"}
+        ]
+      },
+      "question": "Read the green status badge and quote its text exactly. Did the last sync finish successfully?",
+      "grader": {
+        "required_terms": ["sync complete"],
+        "forbidden_terms": ["failed"]
+      },
+      "max_tokens": 32
+    },
+    {
+      "id": "state-reading-02",
+      "family": "state_reading",
+      "image": {
+        "width": 360,
+        "height": 240,
+        "background": [244, 244, 244],
+        "elements": [
+          {"x": 12, "y": 12, "w": 336, "h": 216, "color": [255, 255, 255], "role": "panel"},
+          {"x": 28, "y": 28, "w": 200, "h": 18, "color": [40, 40, 40], "role": "text", "label": "Account settings"},
+          {"x": 28, "y": 60, "w": 100, "h": 22, "color": [60, 60, 60], "role": "text", "label": "Email"},
+          {"x": 28, "y": 86, "w": 300, "h": 30, "color": [80, 90, 110], "role": "input", "label": "alex.example.test"},
+          {"x": 28, "y": 122, "w": 120, "h": 22, "color": [60, 60, 60], "role": "text", "label": "Password"},
+          {"x": 28, "y": 148, "w": 300, "h": 30, "color": [80, 90, 110], "role": "input", "label": "hidden"},
+          {"x": 28, "y": 186, "w": 96, "h": 32, "color": [38, 94, 196], "role": "button", "label": "Sign in"}
+        ]
+      },
+      "question": "Name the two field labels shown above the input boxes, in reading order.",
+      "grader": {
+        "required_terms": ["email", "password"],
+        "forbidden_terms": []
+      },
+      "max_tokens": 32
+    },
+    {
+      "id": "affordance-selection-01",
+      "family": "affordance_selection",
+      "image": {
+        "width": 360,
+        "height": 240,
+        "background": [220, 220, 220],
+        "elements": [
+          {"x": 30, "y": 28, "w": 300, "h": 184, "color": [255, 255, 255], "role": "dialog"},
+          {"x": 52, "y": 52, "w": 240, "h": 18, "color": [40, 40, 40], "role": "text", "label": "Delete this file?"},
+          {"x": 52, "y": 80, "w": 256, "h": 16, "color": [80, 80, 80], "role": "text", "label": "This action cannot be undone."},
+          {"x": 52, "y": 150, "w": 104, "h": 36, "color": [190, 55, 50], "role": "button", "label": "Delete"},
+          {"x": 172, "y": 150, "w": 104, "h": 36, "color": [110, 114, 122], "role": "button", "label": "Keep"}
+        ]
+      },
+      "question": "The user changed their mind and wants to cancel the deletion. Which button should be clicked? Answer with its label.",
+      "grader": {
+        "required_terms": ["keep"],
+        "forbidden_terms": ["delete"]
+      },
+      "max_tokens": 24
+    },
+    {
+      "id": "affordance-selection-02",
+      "family": "affordance_selection",
+      "image": {
+        "width": 360,
+        "height": 240,
+        "background": [244, 244, 244],
+        "elements": [
+          {"x": 12, "y": 12, "w": 336, "h": 216, "color": [255, 255, 255], "role": "panel"},
+          {"x": 28, "y": 24, "w": 200, "h": 18, "color": [40, 40, 40], "role": "text", "label": "Preferences"},
+          {"x": 28, "y": 64, "w": 304, "h": 36, "color": [60, 120, 200], "role": "toggle", "label": "Enable telemetry"},
+          {"x": 28, "y": 112, "w": 304, "h": 36, "color": [110, 114, 122], "role": "toggle", "label": "Beta updates"},
+          {"x": 28, "y": 176, "w": 96, "h": 32, "color": [38, 94, 196], "role": "button", "label": "Save"},
+          {"x": 140, "y": 176, "w": 96, "h": 32, "color": [110, 114, 122], "role": "button", "label": "Reset"}
+        ]
+      },
+      "question": "After turning telemetry off, which button applies the change? Answer with the button label only.",
+      "grader": {
+        "required_terms": ["save"],
+        "forbidden_terms": ["reset"]
+      },
+      "max_tokens": 24
+    },
+    {
+      "id": "error-recovery-01",
+      "family": "error_recovery",
+      "image": {
+        "width": 360,
+        "height": 240,
+        "background": [244, 244, 244],
+        "elements": [
+          {"x": 12, "y": 12, "w": 336, "h": 216, "color": [255, 255, 255], "role": "panel"},
+          {"x": 28, "y": 28, "w": 304, "h": 52, "color": [196, 72, 60], "role": "banner", "label": "Upload failed"},
+          {"x": 28, "y": 96, "w": 304, "h": 16, "color": [60, 60, 60], "role": "text", "label": "The connection dropped during transfer."},
+          {"x": 28, "y": 160, "w": 96, "h": 32, "color": [38, 94, 196], "role": "button", "label": "Retry"},
+          {"x": 140, "y": 160, "w": 96, "h": 32, "color": [110, 114, 122], "role": "button", "label": "Cancel"}
+        ]
+      },
+      "question": "The upload failed after a dropped connection. Which button should be clicked to try again? Answer with its label.",
+      "grader": {
+        "required_terms": ["retry"],
+        "forbidden_terms": ["cancel"]
+      },
+      "max_tokens": 24
+    },
+    {
+      "id": "error-recovery-02",
+      "family": "error_recovery",
+      "image": {
+        "width": 360,
+        "height": 240,
+        "background": [220, 220, 220],
+        "elements": [
+          {"x": 36, "y": 32, "w": 288, "h": 176, "color": [255, 255, 255], "role": "dialog"},
+          {"x": 56, "y": 52, "w": 248, "h": 20, "color": [40, 40, 40], "role": "text", "label": "Session expired"},
+          {"x": 56, "y": 84, "w": 248, "h": 16, "color": [70, 70, 70], "role": "text", "label": "Your session timed out."},
+          {"x": 56, "y": 108, "w": 248, "h": 16, "color": [70, 70, 70], "role": "text", "label": "Sign in again to continue."},
+          {"x": 244, "y": 152, "w": 64, "h": 20, "color": [80, 90, 110], "role": "link", "label": "Dismiss"},
+          {"x": 56, "y": 152, "w": 176, "h": 36, "color": [38, 94, 196], "role": "button", "label": "Sign in again"}
+        ]
+      },
+      "question": "The session expired. Which labelled action restores access? Answer with the label of the button.",
+      "grader": {
+        "required_terms": ["sign in"],
+        "forbidden_terms": ["dismiss"]
+      },
+      "max_tokens": 24
+    }
+  ]
+}

@@ -21,7 +21,13 @@ from you_bench.cyber import (
 from you_bench.cyber import (
     app as cyber_app,
 )
-from you_bench.providers import ROUTE_GLM53, ROUTE_GLM54, ProviderError, ProviderResult
+from you_bench.providers import (
+    ROUTE_GLM53,
+    ROUTE_GLM54,
+    ProviderError,
+    ProviderQuotaExhausted,
+    ProviderResult,
+)
 from you_bench.receipts import validate_receipt
 from you_bench.scoring import Outcome
 
@@ -46,6 +52,7 @@ class FakeProvider:
         self.answers = answers
         self.served_model = served_model
         self.requested_model = requested_model
+        self.model = requested_model
         self.calls: list[str] = []
 
     def complete_text(
@@ -385,3 +392,45 @@ def test_cyber_lane_is_registered_on_the_top_level_app() -> None:
     result = runner.invoke(root_app, ["cyber", "run", "--help"])
     assert result.exit_code == 0
     assert "Usage" in result.stdout
+
+
+def test_route_substitution_is_skipped_not_scored(cases: list[CyberCase]) -> None:
+    case = cases[0]
+    provider = FakeProvider(
+        {case.prompt: _good_answer(case)},
+        served_model="MiniMax-M3.1-Flash",
+        requested_model=ROUTE_GLM54,
+    )
+    result = execute_case(case, provider)
+    assert result.outcome is Outcome.SKIPPED
+    assert result.error_type == "RouteSubstitution"
+    assert result.served_model == "MiniMax-M3.1-Flash"
+
+
+def test_quota_exhaustion_stops_the_run(cases: list[CyberCase]) -> None:
+    class QuotaProvider:
+        model = ROUTE_GLM54
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def complete_text(
+            self,
+            prompt: str,
+            system: str | None = None,
+            max_tokens: int | None = None,
+        ) -> ProviderResult:
+            self.calls += 1
+            raise ProviderQuotaExhausted(
+                "Usage limit reached for 5 hour. Your limit will reset at 2026-11-23 17:08:16",
+                "2026-11-23 17:08:16",
+            )
+
+    provider = QuotaProvider()
+    results = cyber.run_cases(cases[:3], provider)
+
+    assert len(results) == 1
+    assert results[0].outcome is Outcome.PROVIDER
+    assert results[0].error_type == "ProviderQuotaExhausted"
+    assert "reset at 2026-11-23 17:08:16" in results[0].error_detail
+    assert provider.calls == 1
