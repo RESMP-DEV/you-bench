@@ -1,0 +1,41 @@
+{
+  "recorded_at": "2026-11-22",
+  "claim": "The you-bench Python package scaffold, its verification scripts, and their colocated tests exist and pass the local gate at the recorded revision.",
+  "summary": "Added the Python 3.12 uv package (you-bench 0.1.0), the receipt, provider, scoring, and CLI modules, the structure and quality checks with a dispatcher, and the colocated test suite. The structure check now verifies the required files, the CLAUDE.md relative symlink, the absence of a hosted CI workflow directory, and the absence of absolute home paths in tracked source and documentation files.",
+  "commands": [
+    {
+      "command": "uv sync",
+      "exit_code": 0,
+      "note": "Resolved and installed the runtime dependencies plus the dev group. The sandbox has no network and the shared uv cache is read-only, so the run used the offline flags --offline --no-index --find-links <local-wheelhouse>, where the wheelhouse was rebuilt from the repository-local uv cache."
+    },
+    {
+      "command": "uv run pytest",
+      "exit_code": 0,
+      "note": "47 tests passed: structure check, quality gate and dispatcher, CLI surface, providers with a fake transport, receipts, and scoring."
+    },
+    {
+      "command": "just quality",
+      "exit_code": 0,
+      "note": "The aggregate gate ran ruff format --check, ruff check, pytest, and the structure check: 4 checks, 0 findings."
+    }
+  ],
+  "source_revision": "ad75c7441450de7d08490400f47597e035d7e029 (clean at the initial commit; the scaffold files are new and uncommitted)",
+  "receipt_path": "build/reports/quality/receipt.json",
+  "scope": "This work covers the shared scaffold only: package layout, receipt, provider, scoring, and CLI modules, plus the structure and quality checks. It does not implement, exercise, or measure any lane.",
+  "non_claims": [
+    "No lane was executed.",
+    "No provider route was exercised and no served model was observed.",
+    "No model score exists.",
+    "No case fixture was created or reviewed.",
+    "The provider module is covered by offline tests with a fake transport only; it has never called a live route.",
+    "The scoring module computes counts and a Wilson interval but no statistical model has been pre-registered.",
+    "The quality gate proves formatting, lint, and test health at the recorded revision; it does not prove lane correctness.",
+    "The offline install used a wheelhouse rebuilt from a local cache; the pinned dependency set was not verified against the live package index."
+  ],
+  "next_steps": [
+    "Commit the scaffold, the lockfile, and the verification receipt together.",
+    "Append a dated work-log entry to docs/architecture.md recording the scaffold landing and the now-live just quality gate.",
+    "Implement and exercise the toolbelt lane before the cyber, computer-use, or workload lanes.",
+    "Pin the GLM-5.4 and GLM-5.3 routes with requested and served-model evidence before the cyber lane."
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "recorded_at": "2026-11-22",
+  "summary": "Initial documentation standup for you-bench. The repository now specifies four planned lanes (toolbelt, cyber, computer-use, workload), their boundaries, contribution rules, public-repo sanitization rules, and decision gates. No lane is implemented or has been run.",
+  "scope": "Documentation only. This standup adds no lane adapter, provider integration, case fixture, scoring code, benchmark execution, or model measurement.",
+  "non_claims": [
+    "No lane has run yet.",
+    "No model score exists yet.",
+    "No lane implementation exists in this repository yet.",
+    "No provider route, served model, or GLM-5.4 versus GLM-5.3 comparison has been exercised or pinned.",
+    "No case fixture has been reviewed or added.",
+    "No statistical model has been selected or validated.",
+    "The architecture document records intended boundaries and decision gates, not demonstrated behavior.",
+    "The publication sanitizer and result-reuse rules are specified but not implemented or tested against a real receipt."
+  ],
+  "next_steps": [
+    "Create CLAUDE.md as a relative symlink whose target is exactly AGENTS.md.",
+    "Validate this file with the documented JSON parse command.",
+    "Add the Python 3.12 uv scaffold, justfile, and structure checks with colocated tests.",
+    "Land and exercise the toolbelt lane before publishing any score.",
+    "Pin GLM-5.4 and GLM-5.3 with requested and served-model evidence before the cyber lane.",
+    "Run a disposable VM spike against the omni-use episode contract before selecting the computer-use adapter.",
+    "Define workload sampling, exclusion, and rotation with a contamination audit.",
+    "Pre-register the statistical model before the first published score."
+  ]
+}
