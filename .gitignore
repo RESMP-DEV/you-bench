@@ -1,0 +1,7 @@
+build/
+runtime/
+.worktrees/
+.sindexer/
+.venv/
+.uv-cache/
+__pycache__/
