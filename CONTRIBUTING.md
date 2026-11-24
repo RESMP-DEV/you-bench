@@ -14,6 +14,7 @@ Changes either improve measurement validity, add a lane or case surface, or impr
 - Tests are colocated with the code they cover and run with `uv run pytest`.
 - New dependencies need a stated measurement or integration reason and a lockfile update.
 - Keep lane adapters, providers, cases, scoring, and receipts behind the boundaries in [AGENTS.md](AGENTS.md).
+- A harness arm (`agy`, `claude-code`) records `provider_kind` and the harness non-claims in its receipt, and a comparison keeps a raw `openai` control arm.
 - Public-repo safety is a code requirement: no credentials, private manifest data, absolute home paths, or unsanitized receipts.
 
 When shell scripts are needed, use `#!/usr/bin/env bash`, keep the code compatible with bash 3.2, and use `set -euo pipefail`. Do not add CI workflows.

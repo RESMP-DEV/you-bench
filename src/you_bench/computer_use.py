@@ -32,6 +32,8 @@ from you_bench.matching import forbidden_terms as find_forbidden
 from you_bench.matching import missing_terms as find_missing
 from you_bench.providers import (
     ROUTE_GLM54,
+    AgyCliProvider,
+    ClaudeCodeProvider,
     OpenAICompatProvider,
     ProviderError,
     ProviderResult,
@@ -90,6 +92,17 @@ NON_CLAIMS: tuple[str, ...] = (
     "served models matched the requested route; it does not mean every case passed.",
     "Results generalize only to these cases at this source revision and do not establish "
     "general screen-understanding or computer-use capability.",
+)
+
+PROVIDER_KINDS: tuple[str, ...] = ("openai", "agy", "claude-code")
+HARNESS_PROVIDER_KINDS: tuple[str, ...] = ("agy", "claude-code")
+
+HARNESS_NON_CLAIMS: tuple[str, ...] = (
+    "CLI harness arms measure the harness as much as the model: the client injects its own "
+    "system prompt, owns the turn and tool policy, and reads the rendered image from disk, "
+    "so these arms are not raw model API responses.",
+    "Served models for CLI arms are reported by the client itself and were not independently "
+    "verified against the vendor.",
 )
 
 RGB = tuple[int, int, int]
@@ -1017,6 +1030,7 @@ def _build_run_receipt(
     elapsed_seconds: float,
     command: str,
     max_cases: int | None,
+    provider_kind: str = "openai",
 ) -> dict[str, Any]:
     summary = summarize(results)
     route = _route_evidence(model, results)
@@ -1035,6 +1049,9 @@ def _build_run_receipt(
     )
     digest = _suite_digest(suite_path)
     revision, dirty = _git_state()
+    non_claims = list(NON_CLAIMS)
+    if provider_kind in HARNESS_PROVIDER_KINDS:
+        non_claims.extend(HARNESS_NON_CLAIMS)
     receipt = Receipt(
         platform=platform.platform(),
         source_revision=revision,
@@ -1048,13 +1065,14 @@ def _build_run_receipt(
             "screen-understanding cases rendered from deterministic specs; it does not "
             "establish general computer-use capability and does not exercise a VM desktop."
         ),
-        non_claims=list(NON_CLAIMS),
+        non_claims=non_claims,
         passed=passed,
     )
     payload = receipt.to_dict()
     payload.update(
         {
             "mode": "run",
+            "provider_kind": provider_kind,
             "suite": {
                 "file": suite_path.name,
                 "digest": digest,
@@ -1100,6 +1118,49 @@ def _api_key(api_key_env: str | None) -> str | None:
         typer.echo(f"error: environment variable {api_key_env} is not set", err=True)
         raise typer.Exit(code=2)
     return value
+
+
+def _claude_cli_model(model: str) -> str:
+    """Return the Claude Code route alias for a served model name."""
+    lowered = model.lower()
+    for alias in ("opus", "sonnet", "haiku"):
+        if alias in lowered:
+            return alias
+    return "opus"
+
+
+def _make_provider(
+    kind: str,
+    model: str,
+    base_url: str | None,
+    api_key: str | None,
+    max_retries: int,
+) -> Any:
+    """Build the provider for one arm of a run.
+
+    Args:
+        kind: The provider kind, one of `PROVIDER_KINDS`.
+        model: The requested model route for the arm.
+        base_url: The OpenAI-compatible base URL, used by the `openai` kind.
+        api_key: The API key, used by the `openai` kind.
+        max_retries: Retries per request for the `openai` kind.
+
+    Returns:
+        A provider that satisfies the lane's vision provider surface.
+    """
+    if kind == "agy":
+        return AgyCliProvider(model=model)
+    if kind == "claude-code":
+        return ClaudeCodeProvider(model=model, cli_model=_claude_cli_model(model))
+    if kind != "openai":
+        typer.echo(f"error: unknown provider kind {kind!r}", err=True)
+        raise typer.Exit(code=2)
+    if not base_url:
+        typer.echo("error: --base-url is required for the openai provider kind", err=True)
+        raise typer.Exit(code=2)
+    return OpenAICompatProvider(
+        base_url=base_url, model=model, api_key=api_key, max_retries=max_retries
+    )
 
 
 def _write(output: Path, payload: dict[str, Any]) -> None:
@@ -1171,7 +1232,11 @@ def run(
     base_url: Annotated[
         str,
         typer.Option("--base-url", help="OpenAI-compatible base URL for the live route."),
-    ],
+    ] = "",
+    provider: Annotated[
+        str,
+        typer.Option("--provider", help="Provider kind: openai, agy, or claude-code."),
+    ] = "openai",
     suite: Annotated[
         Path,
         typer.Option("--suite", help="Computer-use suite JSON file."),
@@ -1207,11 +1272,9 @@ def run(
     """Run one vision model over a computer-use suite and write a receipt."""
     cases = _limited_cases(_load_cases(suite), max_cases)
     api_key = _api_key(api_key_env)
-    provider = OpenAICompatProvider(
-        base_url=base_url, model=model, api_key=api_key, max_retries=max_retries
-    )
+    model_provider = _make_provider(provider, model, base_url or None, api_key, max_retries)
     started = time.perf_counter()
-    results = run_cases(cases, provider, pace_seconds=pace_seconds)
+    results = run_cases(cases, model_provider, pace_seconds=pace_seconds)
     elapsed = time.perf_counter() - started
     payload = _build_run_receipt(
         suite_path=suite,
@@ -1222,6 +1285,7 @@ def run(
         elapsed_seconds=elapsed,
         command=_command_label(suite, model, max_cases),
         max_cases=max_cases,
+        provider_kind=provider,
     )
     _write(output, payload)
     _echo_run(payload, output, model)
@@ -1231,10 +1295,6 @@ def run(
 
 @app.command()
 def probe(
-    base_url: Annotated[
-        str,
-        typer.Option("--base-url", help="OpenAI-compatible base URL for the live route."),
-    ],
     image: Annotated[
         Path,
         typer.Option("--image", help="Image file to describe."),
@@ -1247,6 +1307,14 @@ def probe(
         str,
         typer.Option("--model", help="Requested model route."),
     ] = ROUTE_GLM54,
+    provider: Annotated[
+        str,
+        typer.Option("--provider", help="Provider kind: openai, agy, or claude-code."),
+    ] = "openai",
+    base_url: Annotated[
+        str,
+        typer.Option("--base-url", help="OpenAI-compatible base URL for the live route."),
+    ] = "",
 ) -> None:
     """Send one arbitrary image through describe_image as a vision sanity check."""
     try:
@@ -1255,10 +1323,10 @@ def probe(
         typer.echo(f"error: cannot read image {image.name}: {error}", err=True)
         raise typer.Exit(code=2) from error
     mime = _MIME_BY_SUFFIX.get(image.suffix.lower(), "application/octet-stream")
-    provider = OpenAICompatProvider(base_url=base_url, model=model)
+    model_provider = _make_provider(provider, model, base_url or None, None, 0)
     started = time.perf_counter()
     try:
-        result = provider.describe_image(
+        result = model_provider.describe_image(
             base64.b64encode(data).decode("ascii"),
             mime,
             question,

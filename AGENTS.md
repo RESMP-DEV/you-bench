@@ -28,7 +28,7 @@ A documentation, audit, or investigation task is not authorization to implement 
 
 <architecture_boundaries>
 - **Lane adapters** translate one lane's cases into provider calls and observations. Each lane owns exactly one adapter surface. Adapters do not score, sanitize, or publish.
-- **Providers** resolve a requested model to a live route and record both the requested and served model. Credentials and private route configuration stay outside the repository.
+- **Providers** resolve a requested model to a live route and record both the requested and served model. Credentials and private route configuration stay outside the repository. Provider kinds are `openai` (raw chat endpoint, the control arm), `agy` (Antigravity CLI for the Gemini 4 tiers), and `claude-code` (Claude Code CLI for the Opus and Sonnet tiers); the last two are harness arms and must carry `provider_kind` plus the harness non-claims in every receipt.
 - **Cases** define public-safe inputs, fixtures, and contamination controls. Cyber fixtures are defensive-only and contained; workload cases follow the sampling and rotation policy. No secret frozen test set is distributed in the repository.
 - **Scoring** consumes saved observations and produces scores with recorded uncertainty. Scoring must be reproducible without calling a provider.
 - **Receipts** record each run: recorded_at, source revision and dirty state, command, exit code, elapsed time, log reference, per-check results, and a scope sentence stating what the run does not prove. Machine receipts live under `build/reports/<mode>/receipt.json`; only sanitized, human-authored evidence is tracked under `evidence/`.
@@ -43,7 +43,7 @@ Lane code must not bypass these boundaries. A shortcut that lets an adapter scor
 | Cyber lane | `lanes/cyber/` plus contained fixtures and tests | Fixture provenance, defensive-only review note, GLM-5.4 and GLM-5.3 route plus served-model evidence. |
 | Computer-use lane | `lanes/computer_use/` plus adapter tests | Episode-contract version, disposable VM image identity, teardown evidence, observation samples. |
 | Workload lane | `lanes/workload/` plus sampler tests | Sampling frame, exclusion list, rotation window, contamination audit, sanitized aggregate evidence. |
-| Provider boundary | `providers/` | Route-resolution tests and a sanitized receipt showing requested and served model. |
+| Provider boundary | `providers/` | Route-resolution tests and a sanitized receipt showing requested and served model per provider kind. |
 | Case boundary | `cases/<lane>/` | Case IDs, license and provenance, public-safety review, contamination rationale. |
 | Scoring boundary | `scoring/` | Score schema, uncertainty method, fixture-based tests, observation-only reproduction. |
 | Receipts and publication | `evidence/`, receipt writers | Sanitized receipt, non-claims, publication review outcome. |

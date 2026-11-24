@@ -8,12 +8,17 @@ run without a network call.
 
 from __future__ import annotations
 
+import base64
 import json
+import re
+import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 ROUTE_GLM54 = "zai,glm-5.4"
@@ -22,6 +27,28 @@ ROUTE_GLM53 = "zai,glm-5.3"
 DEFAULT_TIMEOUT_SECONDS = 120.0
 
 MAX_ERROR_DETAIL_CHARS = 200
+
+AGY_CLI_BINARY = "agy"
+AGY_DEFAULT_TIMEOUT_SECONDS = 300.0
+AGY_PROCESS_GRACE_SECONDS = 60.0
+
+CLAUDE_CLI_BINARY = "claude"
+CLAUDE_DEFAULT_TIMEOUT_SECONDS = 300.0
+CLAUDE_PROCESS_GRACE_SECONDS = 60.0
+
+AGY_QUOTA_MARKERS: tuple[str, ...] = (
+    "quota",
+    "rate limit",
+    "rate_limit",
+    "resource exhausted",
+    "usage limit",
+    "insufficient balance",
+    "429",
+)
+
+_HOME_PATH_PATTERN = re.compile(r"(?:/Users|/home)/[^/\s]+")
+
+_SPENT_WINDOW_CODES: frozenset[str] = frozenset({"1113"})
 
 
 def expected_served_model(route: str) -> str:
@@ -190,6 +217,7 @@ class OpenAICompatProvider:
         transport: Transport = urllib_transport,
         max_retries: int = 0,
         retry_backoff_seconds: float = 1.0,
+        rate_limit_backoff_seconds: float = 20.0,
         max_retry_wait_seconds: float = 60.0,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
@@ -201,6 +229,7 @@ class OpenAICompatProvider:
         self._transport = transport
         self.max_retries = max_retries
         self.retry_backoff_seconds = retry_backoff_seconds
+        self.rate_limit_backoff_seconds = rate_limit_backoff_seconds
         self.max_retry_wait_seconds = max_retry_wait_seconds
         self._sleep = sleep
 
@@ -296,7 +325,12 @@ class OpenAICompatProvider:
             ):
                 wait = 0.0
         if wait <= 0.0:
-            wait = self.retry_backoff_seconds * (2**attempt)
+            base = (
+                self.rate_limit_backoff_seconds
+                if response.status_code == 429
+                else (self.retry_backoff_seconds)
+            )
+            wait = base * (2**attempt)
         return min(wait, self.max_retry_wait_seconds)
 
     def _quota_exhausted(self, response: TransportResponse) -> ProviderQuotaExhausted | None:
@@ -305,7 +339,13 @@ class OpenAICompatProvider:
             payload = json.loads(response.body.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
             return None
-        message = str(payload.get("error", {}).get("message", ""))
+        error = payload.get("error")
+        if not isinstance(error, dict):
+            return None
+        message = str(error.get("message", ""))
+        code = str(error.get("code", ""))
+        if code in _SPENT_WINDOW_CODES:
+            return ProviderQuotaExhausted(message or code, "")
         if "usage limit" not in message.lower() and "quota" not in message.lower():
             return None
         if "reset" not in message.lower() and "insufficient balance" not in message.lower():
@@ -327,6 +367,14 @@ class OpenAICompatProvider:
         return payload
 
     def _to_result(self, payload: dict[str, Any], request: ChatRequest) -> ProviderResult:
+        error = payload.get("error")
+        if isinstance(error, dict):
+            code = str(error.get("code", "") or "")
+            message = str(error.get("message", "") or "")
+            detail = f"{code}: {message}" if code else message
+            if code in _SPENT_WINDOW_CODES or _looks_like_quota(message):
+                raise ProviderQuotaExhausted(detail[:MAX_ERROR_DETAIL_CHARS])
+            raise ProviderHTTPStatus(200, detail[:MAX_ERROR_DETAIL_CHARS])
         choices = payload.get("choices")
         if not isinstance(choices, list) or not choices:
             raise ProviderMalformedResponse("provider response contained no choices")
@@ -363,3 +411,375 @@ class OpenAICompatProvider:
         if self._api_key and self._api_key in text:
             return text.replace(self._api_key, "***")
         return text
+
+
+def sanitize_detail(text: str, limit: int = MAX_ERROR_DETAIL_CHARS) -> str:
+    """Reduce an error string to one line that is safe for a public receipt.
+
+    Absolute home paths and control characters are removed so a provider
+    failure can be recorded without publishing machine identity.
+
+    Args:
+        text: The raw error text.
+        limit: Maximum number of characters to keep.
+
+    Returns:
+        A single-line, path-free summary of the error.
+    """
+    cleaned = text.replace(str(Path.home()), "~")
+    cleaned = _HOME_PATH_PATTERN.sub("~", cleaned)
+    cleaned = "".join(char for char in cleaned if char.isprintable())
+    cleaned = " ".join(cleaned.split())
+    return cleaned[:limit]
+
+
+class AgyCliError(ProviderError):
+    """The Antigravity CLI did not return a usable answer."""
+
+
+AgyRunner = Callable[[list[str], dict[str, Any]], "subprocess.CompletedProcess[str]"]
+
+
+class AgyCliProvider:
+    """A provider that drives the Antigravity CLI instead of an HTTP chat API.
+
+    The Antigravity CLI is an agentic harness: it injects its own system
+    prompt, may call tools, and reports the model it served in its `init`
+    event. The served model is read from the CLI rather than assumed, and the
+    arm is labelled as a harness arm wherever it is recorded.
+    """
+
+    def __init__(
+        self,
+        model: str,
+        timeout_seconds: float = AGY_DEFAULT_TIMEOUT_SECONDS,
+        runner: AgyRunner | None = None,
+        cwd: str | None = None,
+    ) -> None:
+        """Create a provider bound to one Antigravity model name."""
+        self.model = model
+        self.timeout_seconds = timeout_seconds
+        self.cwd = cwd
+        self._runner: AgyRunner = runner or _run_agy_process
+
+    def __repr__(self) -> str:
+        """Return a representation that names the pinned model."""
+        return f"AgyCliProvider(model={self.model!r})"
+
+    def complete_text(
+        self,
+        prompt: str,
+        system: str | None = None,
+        max_tokens: int | None = None,
+    ) -> ProviderResult:
+        """Run one text turn through the CLI.
+
+        Args:
+            prompt: The user prompt.
+            system: An optional system instruction, prepended to the prompt
+                because the CLI exposes no system-message flag.
+            max_tokens: Unused. The CLI owns its own output budget.
+
+        Returns:
+            The provider result carrying the CLI response text.
+        """
+        text = prompt if not system else f"{system}\n\n{prompt}"
+        return self._run(text)
+
+    def describe_image(self, image_base64: str, image_mime: str, prompt: str) -> ProviderResult:
+        """Run one image turn through the CLI.
+
+        The CLI reads images from the filesystem, so the image is written to a
+        temporary file and its absolute path is given to the model.
+
+        Args:
+            image_base64: The image payload, base64 encoded.
+            image_mime: The image media type.
+            prompt: The question about the image.
+
+        Returns:
+            The provider result carrying the CLI response text.
+        """
+        suffix = ".png" if image_mime == "image/png" else ".img"
+        with tempfile.TemporaryDirectory(prefix="you-bench-image-") as directory:
+            image_path = Path(directory) / f"image{suffix}"
+            image_path.write_bytes(base64.b64decode(image_base64))
+            return self._run(f"{prompt}\n\nImage file: {image_path}")
+
+    def _run(self, prompt: str) -> ProviderResult:
+        """Invoke the CLI once and translate its output into a provider result."""
+        argv = [
+            AGY_CLI_BINARY,
+            "--model",
+            self.model,
+            "--output-format",
+            "stream-json",
+            "--disable-slash-commands",
+            "--print-timeout",
+            f"{int(self.timeout_seconds)}s",
+            "-p",
+            prompt,
+        ]
+        try:
+            completed = self._runner(
+                argv,
+                {
+                    "capture_output": True,
+                    "text": True,
+                    "timeout": self.timeout_seconds + AGY_PROCESS_GRACE_SECONDS,
+                    "cwd": self.cwd,
+                },
+            )
+        except subprocess.TimeoutExpired as error:
+            raise ProviderTimeout(
+                f"antigravity cli timed out after {self.timeout_seconds} seconds"
+            ) from error
+        except OSError as error:
+            raise AgyCliError(
+                f"antigravity cli could not be started: {sanitize_detail(str(error))}"
+            ) from error
+        return self._parse(completed)
+
+    def _parse(self, completed: subprocess.CompletedProcess[str]) -> ProviderResult:
+        """Read the CLI event stream and build a provider result from it."""
+        stdout = completed.stdout or ""
+        stderr = completed.stderr or ""
+        served_model = ""
+        deltas: list[str] = []
+        response = ""
+        usage: dict[str, Any] = {}
+        status = ""
+        for line in stdout.splitlines():
+            line = line.strip()
+            if not line.startswith("{"):
+                continue
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(event, dict):
+                continue
+            kind = event.get("event")
+            if kind == "init":
+                init = event.get("init")
+                if isinstance(init, dict):
+                    served_model = str(init.get("model", "") or "")
+            elif kind == "step_update":
+                step = event.get("step_update")
+                if not isinstance(step, dict):
+                    continue
+                delta = step.get("text_delta")
+                if isinstance(delta, str):
+                    deltas.append(delta)
+                if isinstance(step.get("usage"), dict):
+                    usage = dict(step["usage"])
+            elif kind == "result":
+                result = event.get("result")
+                if not isinstance(result, dict):
+                    continue
+                status = str(result.get("status", "") or "")
+                if isinstance(result.get("response"), str):
+                    response = result["response"]
+                if isinstance(result.get("usage"), dict):
+                    usage = dict(result["usage"])
+        detail = sanitize_detail(stderr or stdout)
+        if completed.returncode != 0:
+            if _looks_like_quota(detail):
+                raise ProviderQuotaExhausted(detail)
+            raise AgyCliError(f"antigravity cli exited {completed.returncode}: {detail}")
+        if status and status.upper() != "SUCCESS":
+            if _looks_like_quota(f"{status} {detail}"):
+                raise ProviderQuotaExhausted(detail)
+            raise AgyCliError(f"antigravity cli reported status {status}: {detail}")
+        text = response or "".join(deltas)
+        if not text.strip():
+            raise AgyCliError("antigravity cli returned no response text")
+        return ProviderResult(
+            text=text,
+            raw_response={"served_model": served_model, "usage": usage},
+            served_model=served_model or self.model,
+            usage=usage,
+            requested_model=self.model,
+        )
+
+
+def _looks_like_quota(text: str) -> bool:
+    """Return whether an error string names a spent usage window."""
+    lowered = text.lower()
+    return any(marker in lowered for marker in AGY_QUOTA_MARKERS)
+
+
+def _run_agy_process(argv: list[str], options: dict[str, Any]) -> subprocess.CompletedProcess[str]:
+    """Run the Antigravity CLI with the given options."""
+    return subprocess.run(argv, **options)
+
+
+class ClaudeCliError(ProviderError):
+    """The Claude Code CLI did not return a usable answer."""
+
+
+ClaudeRunner = Callable[[list[str], dict[str, Any]], "subprocess.CompletedProcess[str]"]
+
+
+class ClaudeCodeProvider:
+    """A provider that drives the Claude Code CLI as the measured harness.
+
+    Claude Code is an agentic harness, so an arm built on it measures the
+    harness as much as the model. The served model is taken from the client's
+    own `modelUsage` report, and the requested route is recorded separately
+    from the expected served model so a substitution stays visible.
+    """
+
+    def __init__(
+        self,
+        model: str,
+        cli_model: str = "opus",
+        timeout_seconds: float = CLAUDE_DEFAULT_TIMEOUT_SECONDS,
+        runner: ClaudeRunner | None = None,
+        cwd: str | None = None,
+        allowed_tools: str = "",
+    ) -> None:
+        """Create a provider bound to one Claude Code model route."""
+        self.model = model
+        self.cli_model = cli_model
+        self.timeout_seconds = timeout_seconds
+        self.cwd = cwd
+        self.allowed_tools = allowed_tools
+        self._runner: ClaudeRunner = runner or _run_claude_process
+
+    def __repr__(self) -> str:
+        """Return a representation that names the pinned model."""
+        return f"ClaudeCodeProvider(model={self.model!r}, cli_model={self.cli_model!r})"
+
+    def complete_text(
+        self,
+        prompt: str,
+        system: str | None = None,
+        max_tokens: int | None = None,
+    ) -> ProviderResult:
+        """Run one text turn through the Claude Code CLI.
+
+        Args:
+            prompt: The user prompt.
+            system: An optional system instruction, prepended to the prompt
+                because the CLI exposes no system-message flag.
+            max_tokens: Unused. The CLI owns its own output budget.
+
+        Returns:
+            The provider result carrying the CLI response text.
+        """
+        text = prompt if not system else f"{system}\n\n{prompt}"
+        return self._run(text, allowed_tools=self.allowed_tools)
+
+    def describe_image(self, image_base64: str, image_mime: str, prompt: str) -> ProviderResult:
+        """Run one image turn through the Claude Code CLI.
+
+        The CLI reads images from the filesystem, so the image is written to a
+        temporary file and its path is given to the model with the Read tool
+        enabled and nothing else.
+
+        Args:
+            image_base64: The image payload, base64 encoded.
+            image_mime: The image media type.
+            prompt: The question about the image.
+
+        Returns:
+            The provider result carrying the CLI response text.
+        """
+        suffix = ".png" if image_mime == "image/png" else ".img"
+        with tempfile.TemporaryDirectory(prefix="you-bench-image-") as directory:
+            image_path = Path(directory) / f"image{suffix}"
+            image_path.write_bytes(base64.b64decode(image_base64))
+            return self._run(
+                f"{prompt}\n\nImage file: {image_path}",
+                allowed_tools=self.allowed_tools or "Read",
+            )
+
+    def _run(self, prompt: str, allowed_tools: str) -> ProviderResult:
+        """Invoke the Claude Code CLI once and translate its output."""
+        argv = [
+            CLAUDE_CLI_BINARY,
+            "--print",
+            prompt,
+            "--output-format",
+            "json",
+            "--max-turns",
+            "2",
+            "--model",
+            self.cli_model,
+            "--allowedTools",
+            allowed_tools,
+        ]
+        try:
+            completed = self._runner(
+                argv,
+                {
+                    "capture_output": True,
+                    "text": True,
+                    "timeout": self.timeout_seconds + CLAUDE_PROCESS_GRACE_SECONDS,
+                    "cwd": self.cwd,
+                },
+            )
+        except subprocess.TimeoutExpired as error:
+            raise ProviderTimeout(
+                f"claude code cli timed out after {self.timeout_seconds} seconds"
+            ) from error
+        except OSError as error:
+            detail = sanitize_detail(str(error))
+            raise ClaudeCliError(f"claude code cli could not be started: {detail}") from error
+        return self._parse(completed)
+
+    def _parse(self, completed: subprocess.CompletedProcess[str]) -> ProviderResult:
+        """Read the CLI result document and build a provider result from it."""
+        stdout = completed.stdout or ""
+        stderr = completed.stderr or ""
+        payload: dict[str, Any] = {}
+        for line in reversed(stdout.splitlines()):
+            line = line.strip()
+            if not line.startswith("{"):
+                continue
+            try:
+                candidate = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(candidate, dict):
+                payload = candidate
+                break
+        detail = sanitize_detail(stderr or stdout)
+        if completed.returncode != 0:
+            if _looks_like_quota(detail):
+                raise ProviderQuotaExhausted(detail)
+            raise ClaudeCliError(f"claude code cli exited {completed.returncode}: {detail}")
+        if not payload:
+            raise ClaudeCliError(f"claude code cli returned no result document: {detail}")
+        if payload.get("is_error"):
+            if _looks_like_quota(detail):
+                raise ProviderQuotaExhausted(detail)
+            raise ClaudeCliError(f"claude code cli reported an error: {detail}")
+        text = payload.get("result")
+        if not isinstance(text, str) or not text.strip():
+            raise ClaudeCliError("claude code cli returned no response text")
+        model_usage = payload.get("modelUsage")
+        served_model = ""
+        if isinstance(model_usage, dict) and model_usage:
+            served_model = sorted(model_usage)[0]
+        usage = payload.get("usage")
+        if not isinstance(usage, dict):
+            usage = {}
+        cost = payload.get("total_cost_usd")
+        if isinstance(cost, (int, float)):
+            usage = {**usage, "total_cost_usd": cost}
+        return ProviderResult(
+            text=text,
+            raw_response={"model_usage": model_usage, "usage": usage},
+            served_model=served_model or self.model,
+            usage=usage,
+            requested_model=self.model,
+        )
+
+
+def _run_claude_process(
+    argv: list[str], options: dict[str, Any]
+) -> subprocess.CompletedProcess[str]:
+    """Run the Claude Code CLI with the given options."""
+    return subprocess.run(argv, **options)

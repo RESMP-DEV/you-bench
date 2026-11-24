@@ -1,0 +1,79 @@
+{
+  "checks": [
+    {
+      "command": "you-bench computer-use run --suite initial.json --model glm-5.4",
+      "elapsed_seconds": 128.495,
+      "exit_code": 0,
+      "log": "build/reports/computer-use/glm54/receipt.json"
+    }
+  ],
+  "claim": "GLM-5.4 answered all 8 synthetic screen-understanding cases through the Z.AI coding-plan endpoint, served model glm-5.4 on every case.",
+  "dirty": true,
+  "lane": "computer-use",
+  "measurement_notes": [
+    "Synthetic screens only; the suite saturates and cannot discriminate between models."
+  ],
+  "mode": "run",
+  "models": [
+    "glm-5.4"
+  ],
+  "non_claims": [
+    "Synthetic rectangles and labels are not a measure of general computer-use capability.",
+    "Keyword grading is a coarse proxy for answer quality and can fail correct answers that use different vocabulary.",
+    "No VM desktop adapter, click trajectory, or real desktop application was exercised; the suite renders contained synthetic screens only.",
+    "Prompts, questions, response text, and base64 image data are deliberately omitted from the receipt; only grader outcomes and metadata are recorded.",
+    "Served models are as reported by the provider response and were not independently verified.",
+    "The provider base URL and API key environment variable name are intentionally omitted from the recorded command.",
+    "Per-case max_tokens is validated suite metadata, but the provider describe_image surface does not accept it, so it is not applied to requests.",
+    "'passed' means the run completed without provider, harness, or skipped outcomes and the served models matched the requested route; it does not mean every case passed.",
+    "Results generalize only to these cases at this source revision and do not establish general screen-understanding or computer-use capability."
+  ],
+  "passed": true,
+  "platform": "macOS-26.7.1-arm64-arm-64bit",
+  "provider_kind": "openai",
+  "recorded_at": "2026-11-23T20:45:59Z",
+  "requested_model": "glm-5.4",
+  "route_evidence": {
+    "expected_served_model": "glm-5.4",
+    "match": true,
+    "observed_served_models": [
+      "glm-5.4"
+    ]
+  },
+  "route_quota": null,
+  "scope": "Measures keyword-grader outcomes for glm-5.4 on 8 synthetic screen-understanding cases rendered from deterministic specs; it does not establish general computer-use capability and does not exercise a VM desktop.",
+  "served_models": [
+    "glm-5.4"
+  ],
+  "source_revision": "62a34f21c5e2028d7de4d126ed261e095b1d53eb",
+  "suite": {
+    "case_count": 8,
+    "digest": "0f542aea54b93981eeedef5534f3649bf4636c91ccb9904b3105b6a1c5595d74",
+    "file": "initial.json",
+    "max_cases": null
+  },
+  "suite_digests": {
+    "initial.json": "0f542aea54b93981eeedef5534f3649bf4636c91ccb9904b3105b6a1c5595d74"
+  },
+  "summary": {
+    "counts": {
+      "harness": 0,
+      "model": 0,
+      "pass": 8,
+      "provider": 0,
+      "skipped": 0
+    },
+    "harness_failures": 0,
+    "model_failures": 0,
+    "pass_rate": 1.0,
+    "pass_rate_basis": "pass / (pass + model)",
+    "provider_failures": 0,
+    "scored": 8,
+    "skipped": 0,
+    "total": 8,
+    "wilson": {
+      "high": 1.0,
+      "low": 0.6755843804891231
+    }
+  }
+}

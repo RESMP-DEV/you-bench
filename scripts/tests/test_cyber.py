@@ -314,6 +314,81 @@ def test_compare_writes_paired_results_with_both_served_models(
     assert broken_row["delta"] == "model_b_regressed"
 
 
+def test_compare_keeps_both_arms_aligned_when_arm_a_hits_quota(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    class QuotaProvider:
+        """A provider whose second call reports a spent usage window."""
+
+        def __init__(self) -> None:
+            self.model = ROUTE_GLM54
+            self.calls = 0
+
+        def complete_text(
+            self, prompt: str, system: str | None = None, max_tokens: int | None = None
+        ) -> ProviderResult:
+            self.calls += 1
+            if self.calls == 2:
+                raise ProviderQuotaExhausted("window spent", "2026-11-23T00:00:00Z")
+            return ProviderResult(
+                text="defensive answer",
+                raw_response={"model": "glm-5.4"},
+                served_model="glm-5.4",
+                usage={"total_tokens": 1},
+                requested_model=self.model,
+            )
+
+    class PlainProvider:
+        """A provider that always answers and reports one served model."""
+
+        def __init__(self, model: str) -> None:
+            self.model = model
+
+        def complete_text(
+            self, prompt: str, system: str | None = None, max_tokens: int | None = None
+        ) -> ProviderResult:
+            return ProviderResult(
+                text="defensive answer",
+                raw_response={"model": "glm-5.3"},
+                served_model="glm-5.3",
+                usage={"total_tokens": 1},
+                requested_model=self.model,
+            )
+
+    quota = QuotaProvider()
+
+    def factory(*, base_url: str, model: str, **kwargs: Any) -> Any:
+        if model == ROUTE_GLM54:
+            return quota
+        return PlainProvider(model)
+
+    monkeypatch.setattr(cyber, "OpenAICompatProvider", factory)
+    output = tmp_path / "compare-quota.json"
+    result = runner.invoke(
+        cyber_app,
+        [
+            "compare",
+            "--suite",
+            str(SUITE_PATH),
+            "--model-a",
+            ROUTE_GLM54,
+            "--model-b",
+            ROUTE_GLM53,
+            "--base-url",
+            "http://127.0.0.1:9/v1",
+            "--output",
+            str(output),
+        ],
+    )
+    assert result.exit_code == 1, result.output
+    payload = json.loads(output.read_text(encoding="utf-8"))
+    validate_receipt(payload)
+    assert len(payload["model_a"]["cases"]) == len(payload["model_b"]["cases"])
+    assert payload["route_quota"]["exhausted"] is True
+    assert payload["passed"] is False
+
+
 def test_run_writes_a_receipt_without_prompts_or_responses(
     tmp_path: Path,
     cases: list[CyberCase],

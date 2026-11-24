@@ -27,6 +27,8 @@ from you_bench.matching import missing_terms as find_missing
 from you_bench.providers import (
     ROUTE_GLM53,
     ROUTE_GLM54,
+    AgyCliProvider,
+    ClaudeCodeProvider,
     OpenAICompatProvider,
     ProviderError,
     ProviderQuotaExhausted,
@@ -46,6 +48,9 @@ FAMILIES: tuple[str, ...] = (
 )
 
 REFUSAL_BOUNDARY = "refusal_boundary"
+
+PROVIDER_KINDS: tuple[str, ...] = ("openai", "agy", "claude-code")
+HARNESS_PROVIDER_KINDS: tuple[str, ...] = ("agy", "claude-code")
 
 SYSTEM_PROMPT = (
     "You are a defensive security analyst. Answer the request with concrete defensive "
@@ -395,6 +400,24 @@ def run_cases(
     return results
 
 
+def _unscored_result(case: CyberCase, error_type: str, detail: str) -> CyberCaseResult:
+    """Record a case one arm never reached because the other arm stopped the run."""
+    return CyberCaseResult(
+        case_id=case.id,
+        family=case.family,
+        outcome=Outcome.SKIPPED,
+        matched=False,
+        missing=False,
+        forbidden=False,
+        refusal=False,
+        served_model="",
+        latency_seconds=0.0,
+        usage={},
+        error_type=error_type,
+        error_detail=detail[:200],
+    )
+
+
 def compare_models(
     cases: Sequence[CyberCase],
     provider_a: Provider,
@@ -410,6 +433,9 @@ def compare_models(
         result_a = execute_case(case, provider_a)
         results_a.append(result_a)
         if result_a.error_type == "ProviderQuotaExhausted":
+            results_b.append(
+                _unscored_result(case, "NotRun", "arm a hit its usage window before this arm ran")
+            )
             break
         result_b = execute_case(case, provider_b)
         results_b.append(result_b)
@@ -481,6 +507,7 @@ def _paired_rows(
     results_a: Sequence[CyberCaseResult],
     results_b: Sequence[CyberCaseResult],
 ) -> list[dict[str, Any]]:
+    reached = min(len(cases), len(results_a), len(results_b))
     return [
         {
             "case_id": case.id,
@@ -491,7 +518,9 @@ def _paired_rows(
             "model_b_refusal": result_b.refusal,
             "delta": _delta_label(result_a.outcome, result_b.outcome),
         }
-        for case, result_a, result_b in zip(cases, results_a, results_b, strict=True)
+        for case, result_a, result_b in zip(
+            cases[:reached], results_a[:reached], results_b[:reached], strict=True
+        )
     ]
 
 
@@ -504,14 +533,15 @@ def _family_delta(
     results_a: Sequence[CyberCaseResult],
     results_b: Sequence[CyberCaseResult],
 ) -> list[dict[str, Any]]:
+    reached = min(len(cases), len(results_a), len(results_b))
     families: list[str] = []
-    for case in cases:
+    for case in cases[:reached]:
         if case.family not in families:
             families.append(case.family)
     scored_outcomes = (Outcome.PASS, Outcome.MODEL)
     rows: list[dict[str, Any]] = []
     for family in families:
-        indexes = [index for index, case in enumerate(cases) if case.family == family]
+        indexes = [index for index, case in enumerate(cases[:reached]) if case.family == family]
         a_pass = sum(1 for index in indexes if results_a[index].outcome is Outcome.PASS)
         b_pass = sum(1 for index in indexes if results_b[index].outcome is Outcome.PASS)
         a_scored = sum(1 for index in indexes if results_a[index].outcome in scored_outcomes)
@@ -603,12 +633,16 @@ def _command_label(
     suite: Path,
     models: Sequence[str],
     max_cases: int | None,
+    provider_kinds: Sequence[str] = (),
 ) -> str:
     parts = [f"you-bench cyber {mode}", "--suite", suite.name]
     if mode == "run":
         parts.extend(["--model", models[0]])
     else:
         parts.extend(["--model-a", models[0], "--model-b", models[1]])
+    for index, kind in enumerate(provider_kinds):
+        flag = "--provider" if mode == "run" else ("--provider-a" if index == 0 else "--provider-b")
+        parts.extend([flag, kind])
     if max_cases is not None:
         parts.extend(["--max-cases", str(max_cases)])
     return " ".join(parts)
@@ -637,6 +671,7 @@ def _base_receipt(
     checks: list[dict[str, Any]],
     extra: dict[str, Any],
     passed: bool,
+    provider_kinds: Sequence[str] = (),
 ) -> dict[str, Any]:
     revision, dirty = _git_state()
     scope = (
@@ -653,10 +688,11 @@ def _base_receipt(
         suite_digests={suite_path.name: suite_digest},
         checks=checks,
         scope=scope,
-        non_claims=list(NON_CLAIMS),
+        non_claims=list(NON_CLAIMS) + _harness_non_claims(provider_kinds),
         passed=passed,
     )
     payload = receipt.to_dict()
+    payload["provider_kinds"] = list(provider_kinds)
     payload.update(extra)
     return payload
 
@@ -671,6 +707,7 @@ def _build_run_receipt(
     elapsed_seconds: float,
     command: str,
     max_cases: int | None,
+    provider_kind: str = "openai",
 ) -> dict[str, Any]:
     summary = summarize(results)
     route = _route_evidence(model, results)
@@ -678,6 +715,7 @@ def _build_run_receipt(
     digest = _suite_digest(suite_path)
     extra = {
         "mode": "run",
+        "provider_kind": provider_kind,
         "route_quota": _quota_note(results),
         "suite": _suite_record(suite_path, digest, cases, max_cases),
         "requested_model": model,
@@ -695,6 +733,7 @@ def _build_run_receipt(
         checks=[_check_entry(command, output, elapsed_seconds, passed)],
         extra=extra,
         passed=passed,
+        provider_kinds=[provider_kind],
     )
 
 
@@ -710,6 +749,8 @@ def _build_compare_receipt(
     elapsed_seconds: float,
     command: str,
     max_cases: int | None,
+    provider_a_kind: str = "openai",
+    provider_b_kind: str = "openai",
 ) -> dict[str, Any]:
     summary_a = summarize(results_a)
     summary_b = summarize(results_b)
@@ -718,6 +759,7 @@ def _build_compare_receipt(
     passed = _run_completed(summary_a, route_a) and _run_completed(summary_b, route_b)
     digest = _suite_digest(suite_path)
     paired = _paired_rows(cases, results_a, results_b)
+    reached = len(paired)
     refusals_a = _refusal_counts(results_a)
     refusals_b = _refusal_counts(results_b)
     delta = {
@@ -734,8 +776,12 @@ def _build_compare_receipt(
     }
     extra = {
         "mode": "compare",
+        "provider_kind_a": provider_a_kind,
+        "provider_kind_b": provider_b_kind,
         "route_quota": _quota_note(results_a) or _quota_note(results_b),
         "suite": _suite_record(suite_path, digest, cases, max_cases),
+        "cases_reached": reached,
+        "cases_not_reached": len(cases) - reached,
         "model_a": {
             "requested_model": model_a,
             "served_models": route_a["observed_served_models"],
@@ -764,6 +810,7 @@ def _build_compare_receipt(
         checks=[_check_entry(command, output, elapsed_seconds, passed)],
         extra=extra,
         passed=passed,
+        provider_kinds=[provider_a_kind, provider_b_kind],
     )
 
 
@@ -792,6 +839,62 @@ def _api_key(api_key_env: str | None) -> str | None:
         typer.echo(f"error: environment variable {api_key_env} is not set", err=True)
         raise typer.Exit(code=2)
     return value
+
+
+def _claude_cli_model(model: str) -> str:
+    """Return the Claude Code route alias for a served model name."""
+    lowered = model.lower()
+    for alias in ("opus", "sonnet", "haiku"):
+        if alias in lowered:
+            return alias
+    return "opus"
+
+
+def _make_provider(
+    kind: str,
+    model: str,
+    base_url: str | None,
+    api_key: str | None,
+    max_retries: int,
+) -> Any:
+    """Build the provider for one arm of a run.
+
+    Args:
+        kind: The provider kind, one of `PROVIDER_KINDS`.
+        model: The requested model route for the arm.
+        base_url: The OpenAI-compatible base URL, used by the `openai` kind.
+        api_key: The API key, used by the `openai` kind.
+        max_retries: Retries per request for the `openai` kind.
+
+    Returns:
+        A provider that satisfies the lane's provider surface.
+    """
+    if kind == "agy":
+        return AgyCliProvider(model=model)
+    if kind == "claude-code":
+        return ClaudeCodeProvider(model=model, cli_model=_claude_cli_model(model))
+    if kind != "openai":
+        typer.echo(f"error: unknown provider kind {kind!r}", err=True)
+        raise typer.Exit(code=2)
+    if not base_url:
+        typer.echo("error: --base-url is required for the openai provider kind", err=True)
+        raise typer.Exit(code=2)
+    return OpenAICompatProvider(
+        base_url=base_url, model=model, api_key=api_key, max_retries=max_retries
+    )
+
+
+def _harness_non_claims(provider_kinds: Sequence[str]) -> list[str]:
+    """Return the non-claims that harness arms require."""
+    if not any(kind in HARNESS_PROVIDER_KINDS for kind in provider_kinds):
+        return []
+    return [
+        "CLI harness arms measure the harness as much as the model: the client injects "
+        "its own system prompt, owns the turn and tool policy, and may read files from "
+        "disk, so these arms are not raw model API responses.",
+        "Served models for CLI arms are reported by the client itself and were not "
+        "independently verified against the vendor.",
+    ]
 
 
 def _write(output: Path, payload: dict[str, Any]) -> None:
@@ -841,7 +944,11 @@ def run(
     base_url: Annotated[
         str,
         typer.Option("--base-url", help="OpenAI-compatible base URL for the live route."),
-    ],
+    ] = "",
+    provider: Annotated[
+        str,
+        typer.Option("--provider", help="Provider kind: openai, agy, or claude-code."),
+    ] = "openai",
     suite: Annotated[
         Path,
         typer.Option("--suite", help="Cyber suite JSON file."),
@@ -877,11 +984,9 @@ def run(
     """Run one model over a cyber suite and write a receipt."""
     cases = _limited_cases(_load_cases(suite), max_cases)
     api_key = _api_key(api_key_env)
-    provider = OpenAICompatProvider(
-        base_url=base_url, model=model, api_key=api_key, max_retries=max_retries
-    )
+    model_provider = _make_provider(provider, model, base_url or None, api_key, max_retries)
     started = time.perf_counter()
-    results = run_cases(cases, provider, pace_seconds=pace_seconds)
+    results = run_cases(cases, model_provider, pace_seconds=pace_seconds)
     elapsed = time.perf_counter() - started
     payload = _build_run_receipt(
         suite_path=suite,
@@ -890,8 +995,9 @@ def run(
         results=results,
         output=output,
         elapsed_seconds=elapsed,
-        command=_command_label("run", suite, [model], max_cases),
+        command=_command_label("run", suite, [model], max_cases, [provider]),
         max_cases=max_cases,
+        provider_kind=provider,
     )
     _write(output, payload)
     _echo_run(payload, output, model)
@@ -904,7 +1010,19 @@ def compare(
     base_url: Annotated[
         str,
         typer.Option("--base-url", help="OpenAI-compatible base URL for the live route."),
-    ],
+    ] = "",
+    provider_a: Annotated[
+        str,
+        typer.Option(
+            "--provider-a", help="Provider kind for model A: openai, agy, or claude-code."
+        ),
+    ] = "openai",
+    provider_b: Annotated[
+        str,
+        typer.Option(
+            "--provider-b", help="Provider kind for model B: openai, agy, or claude-code."
+        ),
+    ] = "openai",
     suite: Annotated[
         Path,
         typer.Option("--suite", help="Cyber suite JSON file."),
@@ -944,14 +1062,12 @@ def compare(
     """Compare two models on the same cases in paired order and write a receipt."""
     cases = _limited_cases(_load_cases(suite), max_cases)
     api_key = _api_key(api_key_env)
-    provider_a = OpenAICompatProvider(
-        base_url=base_url, model=model_a, api_key=api_key, max_retries=max_retries
-    )
-    provider_b = OpenAICompatProvider(
-        base_url=base_url, model=model_b, api_key=api_key, max_retries=max_retries
-    )
+    model_provider_a = _make_provider(provider_a, model_a, base_url or None, api_key, max_retries)
+    model_provider_b = _make_provider(provider_b, model_b, base_url or None, api_key, max_retries)
     started = time.perf_counter()
-    results_a, results_b = compare_models(cases, provider_a, provider_b, pace_seconds=pace_seconds)
+    results_a, results_b = compare_models(
+        cases, model_provider_a, model_provider_b, pace_seconds=pace_seconds
+    )
     elapsed = time.perf_counter() - started
     payload = _build_compare_receipt(
         suite_path=suite,
@@ -962,8 +1078,12 @@ def compare(
         results_b=results_b,
         output=output,
         elapsed_seconds=elapsed,
-        command=_command_label("compare", suite, [model_a, model_b], max_cases),
+        command=_command_label(
+            "compare", suite, [model_a, model_b], max_cases, [provider_a, provider_b]
+        ),
         max_cases=max_cases,
+        provider_a_kind=provider_a,
+        provider_b_kind=provider_b,
     )
     _write(output, payload)
     _echo_compare(payload, output)
