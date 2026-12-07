@@ -66,3 +66,7 @@ This is a public repository. Do not add credentials, absolute home paths, privat
 ## Contributing
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before changing code or evidence. Architectural decisions and their evidence gates live in [docs/architecture.md](docs/architecture.md).
+
+## Related benchmarks
+
+- [KernelBench Leaderboard](https://kernelbench.com) — independent, reward-hack audited GPU kernel and CUDA optimization benchmark (Mega and CUDA decks).
